@@ -33,7 +33,7 @@ main{max-width:560px;margin:-48px auto 0;padding:0 16px}
 .row{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}
 .row:last-child{border:0}
 .ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:19px;flex:none}
-.m{flex:1;min-width:0}.m b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.m small{color:var(--mut)}
+.m{flex:1;min-width:0}.m>b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.m small{color:var(--mut)}
 .v{font-weight:600;white-space:nowrap}
 .dh{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:14px 2px 4px;font-weight:600}
 .filters{display:flex;gap:8px;margin-bottom:12px}.filters>*{flex:1;min-width:0;padding:9px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
@@ -84,7 +84,7 @@ input[type=text],input[type=date],input[type=number],input[type=search],select{w
   <button data-view="home"><span>📊</span>Início</button>
   <button data-view="list"><span>🧾</span>Lançamentos</button>
   <div class="sp"></div>
-  <button data-view="budget"><span>🎯</span>Metas</button>
+  <button data-view="budget"><span>🎯</span>Metas e dicas</button>
   <button data-view="more"><span>⚙️</span>Mais</button>
 </nav>
 <div class="sheet-bg" id="bg"><div class="sheet" id="sheet"></div></div>
@@ -212,10 +212,55 @@ function list(){
  <select id="fc"><option value="">Categorias</option>${allc.map(n=>`<option ${flt.cat===n?'selected':''}>${esc(n)}</option>`).join('')}</select></div>
  <div class="card">${tx.length?`<div class="hint" style="margin:0">${tx.length} lançamento(s) · ${brl(sum(tx,'inc')-sum(tx,'exp'))}</div>${h}`:'<div class="empty"><big>🧾</big>Nenhum lançamento encontrado.</div>'}</div>`}
 
+/* ---------- consultor financeiro (regras locais, sem enviar dados a ninguém) ---------- */
+function catSums(m){const g={};mtx(m).filter(t=>t.type==='exp').forEach(t=>g[t.cat]=(g[t.cat]||0)+t.amount);return g}
+function history(){const prev=[1,2,3].map(i=>shiftM(month,-i)).filter(m=>mtx(m).length);const avg={};let inc=0;
+ prev.forEach(m=>{const g=catSums(m);for(const k in g)avg[k]=(avg[k]||0)+g[k]/prev.length;inc+=sum(mtx(m),'inc')/prev.length});return {n:prev.length,avg,inc}}
+const FIXED=['Moradia','Contas','Saúde','Educação','Dívidas'];
+function suggestions(){const h=history(),base=h.n?h.avg:catSums(month),out={};
+ for(const [k,v] of Object.entries(base)){if(v<=0)continue;const f=FIXED.includes(k)?1:k==='Outros'?.85:.9;out[k]=Math.max(10,Math.round(v*f/10)*10)}return out}
+const BENCH={Mercado:[.2,'Dica: planejem o cardápio da semana, levem lista e comparem o preço por kg/litro. Atacarejo para itens não perecíveis costuma render 10–15%.'],
+ Restaurantes:[.08,'Dica: combinem 1 saída fixa por semana e levem marmita nos outros dias. Delivery tem taxa + preço maior.'],
+ Assinaturas:[.03,'Dica: revisem as assinaturas — cancelem as que não usaram no último mês ou dividam planos familiares.'],
+ Lazer:[.07,'Dica: separem um valor fixo de lazer por mês e priorizem programas gratuitos ou de baixo custo.'],
+ Combustível:[.1,'Dica: agrupem as corridas, comparem postos pelo app e mantenham os pneus calibrados.'],
+ Transporte:[.1,'Dica: veja se vale trocar parte das corridas por transporte público ou carona.'],
+ Vestuário:[.05,'Dica: esperem as liquidações de fim de estação e usem a regra das 48h antes de comprar.'],
+ Moradia:[.35,'Moradia acima de ~35% da renda pesa. Vale renegociar aluguel/financiamento se possível.']};
+function coach(){
+ const tx=mtx(month),g=catSums(month),exp=Object.values(g).reduce((a,b)=>a+b,0),h=history();
+ const incM=sum(tx,'inc'),inc=incM||h.inc,pct=db.goal?.pct??20,tips=[];
+ const pm=catSums(shiftM(month,-1));
+ const live=month===ym(today()),day=new Date().getDate(),dim=new Date(+month.slice(0,4),+month.slice(5),0).getDate();
+ const spentSoFar=tx.filter(t=>t.type==='exp'&&t.date<=today()).reduce((a,t)=>a+t.amount,0),future=exp-spentSoFar;let proj=exp;if(live&&day<dim&&day>=5)proj=spentSoFar/day*dim+future;
+ const target=inc*pct/100,saved=incM-exp,maxSpend=inc-target;
+ if(live&&inc>0&&day>=5&&proj>maxSpend)tips.push(['🚨',`No ritmo atual vocês fecham o mês gastando ${brl(proj)}, acima do limite de ${brl(maxSpend)} para guardar ${pct}%. Cortar ${brl(proj-maxSpend)} até o fim do mês resolve.`]);
+ const top=Object.entries(g).sort((a,b)=>b[1]-a[1]);
+ if(top[0]&&exp>0)tips.push(['🔎',`Maior gasto: <b>${esc(top[0][0])}</b> — ${brl(top[0][1])} (${Math.round(top[0][1]/exp*100)}% das despesas).`]);
+ for(const [k,[lim,msg]] of Object.entries(BENCH)){const v=g[k]||0;if(inc>0&&v>inc*lim&&v>50)tips.push([cat(k).i,`<b>${k}</b> está em ${Math.round(v/inc*100)}% da renda (referência: até ${Math.round(lim*100)}%). Reduzir ao patamar de referência liberaria ${brl(v-inc*lim)} por mês. ${msg}`])}
+ for(const [k,v] of Object.entries(g)){const p=pm[k]||0;if(p>0&&v>p*1.25&&v-p>50&&!BENCH[k])tips.push(['📈',`<b>${esc(k)}</b> subiu ${Math.round((v/p-1)*100)}% vs. mês anterior (${brl(p)} → ${brl(v)}).`])}
+ if(g.Assinaturas>0)tips.push(['📺',`Assinaturas somam ${brl(g.Assinaturas)}/mês = <b>${brl(g.Assinaturas*12)}/ano</b>. Todas ainda são usadas?`]);
+ const nrest=tx.filter(t=>t.type==='exp'&&t.cat==='Restaurantes').length;if(nrest>=8)tips.push(['🍔',`${nrest} gastos em restaurantes/delivery neste mês. Trocar 3 deles por comida em casa economiza cerca de ${brl(3*(g.Restaurantes/nrest)*.6)}.`]);
+ const big=tx.filter(t=>t.type==='exp').sort((a,b)=>b.amount-a.amount).slice(0,3);
+ if(big.length>1)tips.push(['💸',`Maiores lançamentos: ${big.map(t=>`${esc(t.desc)} (${brl(t.amount)})`).join(', ')}.`]);
+ if(inc>0&&incM>0&&saved>=target)tips.push(['🎉',`Parabéns! Já guardaram ${brl(saved)} — acima da meta de ${brl(target)}.`]);
+ return {inc,pct,target,saved,incM,exp,proj,maxSpend,tips,h,live}}
+
+function coachHTML(){
+ const c=coach(),sug=suggestions(),ns=Object.keys(sug).filter(k=>Math.abs((db.budgets[k]||0)-sug[k])>=10).length;
+ const need=!db.tx.length?'Lancem alguns gastos (ou importem o extrato) e eu começo a analisar.':!c.h.n&&mtx(month).length<8?'Com poucos lançamentos ainda não dá para ser preciso. Em um mês de uso as sugestões ficam bem mais certeiras.':'';
+ return `<div class="card"><h2>💰 Meta de economia</h2>
+  <div class="bl"><div class="m"><b>Guardar por mês</b><small>${c.inc>0?`${brl(c.target)} de uma renda de ${brl(c.inc)}`:'Informe receitas para calcular'}</small></div><input type="number" inputmode="numeric" min="0" max="90" step="1" value="${c.pct}" id="goalpct" style="width:80px" aria-label="Percentual a guardar"><b>%</b></div>
+  ${c.incM>0?`<div class="brow"><div class="t"><span>Guardado até agora</span><span>${brl(Math.max(0,c.saved))} de ${brl(c.target)}</span></div><div class="bar"><i style="width:${c.target>0?Math.min(100,Math.max(0,c.saved)/c.target*100):0}%;background:${c.saved>=c.target?'var(--inc)':'var(--pri2)'}"></i></div></div>`:''}
+  <p class="hint">Recomendação clássica: 20% para economizar (ajustem à realidade de vocês).</p></div>
+ <div class="card"><h2>🧠 Consultor</h2>${need?`<div class="note" style="margin:0 0 10px">${need}</div>`:''}
+  ${c.tips.length?c.tips.map(t=>`<div class="row" style="cursor:default;align-items:flex-start"><span class="ic" style="background:var(--bg)">${t[0]}</span><div class="m" style="white-space:normal;font-size:14px">${t[1]}</div></div>`).join(''):'<div class="empty">Sem alertas por enquanto. 👏</div>'}
+  ${ns?`<button class="btn block" style="margin-top:12px" data-act="applysug">🎯 Aplicar ${ns} metas sugeridas${c.h.n?` (média dos últimos ${c.h.n} mês(es) −10%)`:' (com base neste mês)'}</button>`:''}</div>`}
+
 function budget(){
  const g={};mtx(month).filter(t=>t.type==='exp').forEach(t=>g[t.cat]=(g[t.cat]||0)+t.amount);
  const tot=Object.values(db.budgets).reduce((s,x)=>s+(+x||0),0),spent=Object.keys(db.budgets).reduce((s,n)=>s+(g[n]||0),0);
- return `<div class="card"><h2>Metas de gasto mensais</h2><p class="hint" style="margin:0 0 6px">Defina quanto querem gastar por categoria. O app avisa quando passar de 80%.</p>
+ return coachHTML()+`<div class="card"><h2>Limites por categoria</h2><p class="hint" style="margin:0 0 6px">Defina quanto querem gastar por categoria. O app avisa quando passar de 80%.</p>
  ${tot>0?`<div class="brow"><div class="t"><b>Total das metas</b><span>${brl(spent)} de ${brl(tot)}</span></div><div class="bar"><i style="width:${Math.min(100,spent/tot*100)}%;background:${spent>tot?'var(--exp)':'var(--pri2)'}"></i></div></div>`:''}
  ${EXP_CATS.map(c=>{const l=+db.budgets[c.n]||0,s=g[c.n]||0,p=l?s/l:0;
   return `<div class="brow"><div class="bl"><span class="ic" style="background:${c.c}26">${c.i}</span><div class="m"><b>${c.n}</b><small>${brl(s)} gastos${l?` · ${p>=1?'<span class="exp">estourou</span>':`restam ${brl(l-s)}`}`:''}</small></div>
@@ -370,6 +415,7 @@ const A={
  zoomprev(el){$('#zoom img').src=el.src;$('#zoom').classList.add('on')},unzoom(){$('#zoom').classList.remove('on')},
  import(){$('#fImp').value='';$('#fImp').click()},restore(){$('#fBak').value='';$('#fBak').click()},
  export:exportBackup,csv:exportCSV,doimport:doImport,
+ applysug(){Object.assign(db.budgets,suggestions());save();render();toast('Metas aplicadas ✔')},
  demo(){db.tx.push(...demo());save();render()},
  cleardemo(){db.tx=db.tx.filter(t=>!t.demo);save();render()},
  async wipe(){if(!confirm('Apagar TODOS os lançamentos deste aparelho? Faça um backup antes.'))return;db=defaults();save();try{const d=await idb;d.transaction('img','readwrite').objectStore('img').clear()}catch(e){}render();toast('Tudo apagado')}
@@ -382,6 +428,7 @@ document.addEventListener('click',e=>{
  if(e.target.id==='bg')closeSheet()});
 document.addEventListener('change',e=>{const t=e.target;
  if(t.id==='fw'){flt.who=t.value;render()}else if(t.id==='fc'){flt.cat=t.value;render()}
+ else if(t.id==='goalpct'){const v=parseFloat(t.value);db.goal={pct:isNaN(v)?20:Math.min(90,Math.max(0,v))};save();render();toast('Meta de economia salva')}
  else if(t.dataset.bud!==undefined){const v=parseMoney(t.value);if(v>0)db.budgets[t.dataset.bud]=v;else delete db.budgets[t.dataset.bud];save();render();toast('Meta salva')}
  else if(t.dataset.i!==undefined){IMP[+t.dataset.i].on=t.checked;const n=IMP.filter(x=>x.on).length;document.querySelector('[data-act=doimport]').textContent=`Importar ${n} selecionado(s)`}
  else if(t.dataset.ic!==undefined)IMP[+t.dataset.ic].cat=t.value});
