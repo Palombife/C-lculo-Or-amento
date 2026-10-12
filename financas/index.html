@@ -75,7 +75,7 @@ input[type=text],input[type=date],input[type=number],input[type=search],select{w
 </style>
 </head>
 <body>
-<header><h1>💚 Nossas Finanças</h1>
+<header><h1 style="display:flex;justify-content:space-between;align-items:center">💚 Nossas Finanças <small id="sy" style="font-size:12px;font-weight:500;background:rgba(255,255,255,.18);padding:3px 9px;border-radius:12px" hidden></small></h1>
   <div class="mnav"><button data-act="prev" aria-label="Mês anterior">‹</button><span id="mlabel"></span><button data-act="next" aria-label="Próximo mês">›</button></div>
 </header>
 <main id="app"></main>
@@ -140,7 +140,8 @@ const demo=()=>{const t=[],m=ym(today());const D=(d,type,cat,desc,amt,who='c')=>
 function defaults(){return {v:1,tx:[],budgets:{Mercado:1200,Combustível:500,Restaurantes:300,Lazer:200},people:['Eu','Esposa'],learn:{}}}
 const KEY='nossas-financas.v1';
 let db=(()=>{try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.tx)return Object.assign(defaults(),d)}catch(e){}return defaults()})();
-function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){toast('Sem espaço para salvar!')}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){toast('Sem espaço para salvar!')}queuePush()}
+const learn=(d,c)=>{const k=norm(d).split(' ').slice(0,2).join(' ');if(k)db.learn[k]=c};
 const whoName=w=>w==='a'?db.people[0]:w==='b'?db.people[1]:'Casal';
 const cat=(n,type='exp')=>(type==='exp'?EXP_CATS:INC_CATS).find(c=>c.n===n)||{n,i:'📦',c:'#94a3b8'};
 function guessCat(desc){const k=norm(desc).split(' ').slice(0,2).join(' ');if(db.learn[k])return db.learn[k];const n=norm(desc)+' ';for(const [c,r] of RULES)if(r.test(n))return c;return 'Outros'}
@@ -152,7 +153,7 @@ const imgPut=(id,data)=>idbTx('readwrite',s=>s.put(data,id));
 const imgGet=id=>idbTx('readonly',s=>s.get(id));
 const imgDel=id=>idbTx('readwrite',s=>s.delete(id));
 const imgAll=async()=>{const d=await idb;return new Promise(res=>{const o={};const c=d.transaction('img').objectStore('img').openCursor();c.onsuccess=()=>{const x=c.result;if(x){o[x.key]=x.value;x.continue()}else res(o)};c.onerror=()=>res(o)})};
-async function shrink(file,max=1600){const url=URL.createObjectURL(file);try{const im=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=url});const s=Math.min(1,max/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.78)}finally{URL.revokeObjectURL(url)}}
+async function shrink(file,max=1400){const url=URL.createObjectURL(file);try{const im=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=url});const s=Math.min(1,max/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.7)}finally{URL.revokeObjectURL(url)}}
 
 /* ---------- estado de tela ---------- */
 let view='home',month=ym(today()),flt={q:'',who:'',cat:''};
@@ -273,7 +274,8 @@ function more(){return `
   <button class="btn block" data-act="import">Importar OFX / CSV</button>
   <div class="note">💡 <b>Conexão automática com o banco?</b> No Brasil existe o Open Finance, mas o acesso passa por agregadores pagos (Pluggy, Belvo) e exige um servidor. Dá para ligar numa próxima etapa; por ora a importação resolve em 1 minuto.</div></div>
  <div class="card"><h2>👫 Nomes</h2><div class="two"><div><label>Pessoa 1</label><input type="text" id="n0" value="${esc(db.people[0])}"></div><div><label>Pessoa 2</label><input type="text" id="n1" value="${esc(db.people[1])}"></div></div></div>
- <div class="card"><h2>🔄 Compartilhar entre os dois celulares</h2>
+ ${syncCard()}
+ <div class="card"><h2>💾 Backup manual</h2>
   <p class="hint" style="margin:0 0 10px">Os dados ficam só no seu aparelho. Para juntar os dois, um exporta o backup (com as fotos) e o outro importa: os lançamentos são <b>mesclados</b>, sem duplicar.</p>
   <div class="two"><button class="btn sec" data-act="export">⬇️ Exportar backup</button><button class="btn sec" data-act="restore">⬆️ Importar backup</button></div>
   <button class="btn sec block" style="margin-top:10px" data-act="csv">📄 Exportar planilha (CSV)</button></div>
@@ -296,7 +298,7 @@ function chips(){$('#f-cats').innerHTML=(F.type==='exp'?EXP_CATS:INC_CATS).map(c
 async function openForm(id){
  const t=id?db.tx.find(x=>x.id===id):null;
  F={id:t?.id,type:t?.type||'exp',cat:t?.cat||'Mercado',img:null,had:!!t?.img,gone:false,auto:!t};
- let old=null;if(t?.img){try{old=await imgGet(t.id)}catch(e){}}
+ let old=null;if(t?.img){try{old=await imgGet(t.id)}catch(e){}if(!old){old=await cloudImgGet(t.id);if(old)try{await imgPut(t.id,old)}catch(e){}}}
  sheet(`<h3>${t?'Editar lançamento':'Novo lançamento'}<button data-act="close" aria-label="Fechar">✕</button></h3>
  <div class="seg"><button type="button" data-type="exp" class="e ${F.type==='exp'?'on':''}">Despesa</button><button type="button" data-type="inc" class="i ${F.type==='inc'?'on':''}">Receita</button></div>
  <label>Valor</label><input class="amt" id="f-amt" type="text" inputmode="decimal" placeholder="R$ 0,00" value="${t?String(t.amount.toFixed(2)).replace('.',','):''}">
@@ -345,13 +347,13 @@ async function saveForm(){
  const date=$('#f-date').value;if(!date)return toast('Informe a data');
  const desc=$('#f-desc').value.trim()||F.cat,who=$('#f-who').value;
  const base={type:F.type,cat:F.cat,desc,amount:Math.round(amount*100)/100,who};
- if(F.type==='exp')db.learn[norm(desc).split(' ').slice(0,2).join(' ')]=F.cat;
+ if(F.type==='exp')learn(desc,F.cat);
  let id=F.id;
  if(id){const t=db.tx.find(x=>x.id===id);Object.assign(t,base,{date});delete t.demo}
  else{id=uid();const rep=+($('#f-rep')?.value||1);
   for(let i=0;i<rep;i++)db.tx.push({id:i?uid():id,date:addMonths(date,i),...base});}
  const t=db.tx.find(x=>x.id===id);
- try{if(F.img){await imgPut(id,F.img);t.img=1}else if(F.gone&&t.img){await imgDel(id);delete t.img}}catch(e){toast('Salvei, mas não consegui guardar a foto')}
+ try{if(F.img){await imgPut(id,F.img);t.img=1;cloudImgPut(id,F.img)}else if(F.gone&&t.img){await imgDel(id);delete t.img;cloudImgDel(id)}}catch(e){toast('Salvei, mas não consegui guardar a foto')}
  save();month=ym(date);closeSheet();render();toast('Salvo ✔')
 }
 
@@ -391,7 +393,7 @@ function showImport(){
  <button class="btn block" style="margin-top:14px" data-act="doimport">Importar ${n} selecionado(s)</button>`)}
 function doImport(){
  const who=$('#imp-who').value;let n=0;
- for(const x of IMP)if(x.on){db.tx.push({id:uid(),k:x.k,date:x.date,type:x.type,cat:x.cat,desc:x.desc,amount:Math.round(x.amount*100)/100,who});if(x.type==='exp')db.learn[norm(x.desc).split(' ').slice(0,2).join(' ')]=x.cat;n++}
+ for(const x of IMP)if(x.on){db.tx.push({id:uid(),k:x.k,date:x.date,type:x.type,cat:x.cat,desc:x.desc,amount:Math.round(x.amount*100)/100,who});if(x.type==='exp')learn(x.desc,x.cat);n++}
  save();const last=IMP.filter(x=>x.on).map(x=>x.date).sort().pop();if(last)month=ym(last);closeSheet();view='list';render();toast(`${n} lançamentos importados ✔`)}
 
 /* ---------- backup ---------- */
@@ -401,24 +403,102 @@ async function restore(file){try{const d=JSON.parse(await file.text());if(d.app!
  const ids=new Set(db.tx.map(t=>t.id));let n=0;for(const t of d.db.tx)if(!ids.has(t.id)){db.tx.push(t);n++}
  for(const [k,v] of Object.entries(d.db.budgets||{}))if(!(k in db.budgets))db.budgets[k]=v;
  Object.assign(db.learn,d.db.learn||{});
- for(const [k,v] of Object.entries(d.imgs||{})){try{await imgPut(k,v)}catch(e){}}
+ for(const [k,v] of Object.entries(d.imgs||{})){try{await imgPut(k,v);cloudImgPut(k,v)}catch(e){}}
  save();render();toast(`${n} lançamentos novos mesclados ✔`)}catch(e){toast('Arquivo de backup inválido')}}
 function exportCSV(){const q=v=>`"${String(v).replace(/"/g,'""')}"`;const rows=[['Data','Tipo','Categoria','Descrição','Quem','Valor'],...[...db.tx].sort((a,b)=>a.date.localeCompare(b.date)).map(t=>[t.date,t.type==='exp'?'Despesa':'Receita',t.cat,t.desc,whoName(t.who),(t.type==='exp'?-t.amount:t.amount).toFixed(2).replace('.',',')])];
  download(`financas-${today()}.csv`,'﻿'+rows.map(r=>r.map(q).join(';')).join('\r\n'),'text/csv')}
+
+
+/* ---------- sincronização em nuvem (Firebase) ---------- */
+const SK='nossas-financas.sync',FBV='10.12.2';
+let SY=(()=>{try{return JSON.parse(localStorage.getItem(SK))}catch(e){return null}})();
+let fb=null,sync={st:SY?'connecting':'none'},pushed={tx:{},set:''},ready=false,pushing=false,again=false,pt;
+const loadJS=src=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('load '+src));document.head.appendChild(s)});
+const hsh=t=>{const {id,...r}=t;return JSON.stringify(r,Object.keys(r).sort())};
+const setts=()=>({budgets:db.budgets,people:db.people,goal:db.goal||null,learn:db.learn});
+const editing=()=>{const a=document.activeElement;return a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName)&&a.closest('#app')};
+const newCode=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>(b%36).toString(36)).join('');
+const invite=()=>btoa(JSON.stringify({config:SY.config,code:SY.code}));
+function parseConfig(txt){txt=txt.trim();
+ try{const d=JSON.parse(atob(txt.replace(/\s/g,'')));if(d.config&&d.config.apiKey&&d.code)return d}catch(e){}
+ const config={};for(const k of ['apiKey','authDomain','projectId','storageBucket','messagingSenderId','appId']){const m=txt.match(new RegExp(k+'["\']?\\s*:\\s*["\']([^"\']+)["\']'));if(m)config[k]=m[1]}
+ return config.apiKey&&config.projectId?{config}:null}
+function setSt(st,err){sync.st=st;if(err)console.error(err);const el=$('#sy');if(el){el.hidden=st==='none';el.textContent=({connecting:'☁️ conectando…',ok:'☁️ sincronizado',err:'⚠️ sem sincronizar'})[st]||''}
+ if(view==='more'&&!editing())render()}
+async function startSync(){
+ if(!SY)return setSt('none');setSt('connecting');
+ try{
+  if(!window.firebase){const b=`https://www.gstatic.com/firebasejs/${FBV}/`;await loadJS(b+'firebase-app-compat.js');await Promise.all([loadJS(b+'firebase-auth-compat.js'),loadJS(b+'firebase-firestore-compat.js')])}
+  firebase.initializeApp(SY.config);
+  await firebase.auth().signInAnonymously();
+  const fs=firebase.firestore();try{await fs.enablePersistence({synchronizeTabs:true})}catch(e){}
+  fb={fs,base:fs.collection('families').doc(SY.code)};
+  let first=true;
+  fb.base.collection('tx').onSnapshot(snap=>{applyTx(snap,first);if(first){first=false;queuePush()}setSt('ok')},e=>setSt('err',e));
+  fb.base.collection('meta').doc('settings').onSnapshot(d=>{if(d.metadata.hasPendingWrites)return;if(d.exists)applySettings(d.data());ready=true;queuePush()},e=>setSt('err',e));
+ }catch(e){setSt('err',e)}
+}
+function applyTx(snap,first){let ch=false;
+ snap.docChanges().forEach(c=>{const id=c.doc.id;
+  if(c.type==='removed'){if(!first){db.tx=db.tx.filter(t=>t.id!==id);ch=true}delete pushed.tx[id];return}
+  if(c.doc.metadata.hasPendingWrites)return;
+  const t={...c.doc.data(),id},i=db.tx.findIndex(x=>x.id===id);
+  if(i<0)db.tx.push(t);else db.tx[i]=t;pushed.tx[id]=hsh(t);ch=true});
+ if(ch){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){}if(!editing())render()}}
+function applySettings(d){
+ db.budgets=d.budgets||{};if(d.people)db.people=d.people;if(d.goal)db.goal=d.goal;db.learn=Object.assign(db.learn,d.learn||{});
+ pushed.set=JSON.stringify(setts());try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){}if(!editing())render()}
+function queuePush(){if(!fb)return;clearTimeout(pt);pt=setTimeout(push,500)}
+async function push(){
+ if(!fb)return;if(pushing){again=true;return}pushing=true;
+ try{const ops=[],col=fb.base.collection('tx'),ids=new Set(db.tx.map(t=>t.id));
+  for(const t of db.tx){const hh=hsh(t);if(pushed.tx[t.id]!==hh){const {id,...r}=t;ops.push({ref:col.doc(id),data:JSON.parse(JSON.stringify(r)),id,hh})}}
+  for(const id of Object.keys(pushed.tx))if(!ids.has(id))ops.push({ref:col.doc(id),del:1,id});
+  const sh=JSON.stringify(setts());
+  if(ready&&sh!==pushed.set)ops.push({ref:fb.base.collection('meta').doc('settings'),data:JSON.parse(sh),set:sh});
+  for(let i=0;i<ops.length;i+=400){const part=ops.slice(i,i+400),b=fb.fs.batch();
+   part.forEach(o=>o.del?b.delete(o.ref):b.set(o.ref,o.data));await b.commit();
+   part.forEach(o=>{if(o.set)pushed.set=o.set;else if(o.del)delete pushed.tx[o.id];else pushed.tx[o.id]=o.hh})}
+  if(sync.st==='err')setSt('ok');
+ }catch(e){setSt('err',e)}
+ pushing=false;if(again){again=false;queuePush()}}
+async function cloudImgPut(id,data){if(!fb)return;if(data.length>950000)return toast('Foto grande demais para sincronizar');try{await fb.base.collection('img').doc(id).set({d:data})}catch(e){}}
+async function cloudImgGet(id){if(!fb)return null;try{const d=await fb.base.collection('img').doc(id).get();return d.exists?d.data().d:null}catch(e){return null}}
+async function cloudImgDel(id){if(!fb)return;try{await fb.base.collection('img').doc(id).delete()}catch(e){}}
+function connect(){const p=parseConfig($('#sy-in').value||'');if(!p)return toast('Não reconheci essa configuração');
+ const code=p.code||($('#sy-code').value.trim()||newCode());if(!/^[A-Za-z0-9_-]{12,}$/.test(code))return toast('O código precisa ter 12+ letras/números');
+ SY={config:p.config,code};localStorage.setItem(SK,JSON.stringify(SY));location.reload()}
+function disconnect(){if(!confirm('Desligar a sincronização neste celular? Seus dados continuam aqui.'))return;localStorage.removeItem(SK);location.reload()}
+async function copyinv(){const v=invite();try{await navigator.clipboard.writeText(v);toast('Convite copiado ✔')}catch(e){const t=$('#sy-inv');t.select();document.execCommand('copy');toast('Convite copiado ✔')}}
+function wainv(){window.open('https://wa.me/?text='+encodeURIComponent('Convite para o app Nossas Finanças. Abra o app, vá em Mais > Sincronização e cole isto:\n\n'+invite()),'_blank')}
+function syncCard(){
+ if(SY)return `<div class="card"><h2>☁️ Sincronização</h2>
+  <p style="margin:0 0 8px">Status: <b>${({connecting:'conectando…',ok:'<span class="inc">sincronizado ✔</span>',err:'<span class="exp">com problema — confira a configuração e a internet</span>'})[sync.st]||''}</b></p>
+  <label>Convite para o outro celular</label><textarea id="sy-inv" readonly rows="3" style="width:100%;font-size:11px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--tx);padding:8px">${esc(invite())}</textarea>
+  <div class="two" style="margin-top:8px"><button class="btn sec" data-act="copyinv">📋 Copiar</button><button class="btn sec" data-act="wainv">💬 WhatsApp</button></div>
+  <p class="hint">No outro celular: abra este app → Mais → Sincronização → cole o convite → Conectar. ⚠️ O convite dá acesso total aos dados: envie só para quem confia.</p>
+  <button class="btn sec block" style="margin-top:10px" data-act="disconnect">Desligar neste celular</button></div>`;
+ return `<div class="card"><h2>☁️ Sincronização entre os celulares</h2>
+  <p class="hint" style="margin:0 0 8px">Ligue uma vez e tudo que um lançar aparece no outro, com fotos. Precisa de um projeto Firebase gratuito — passo a passo em <b>CONFIGURAR-FIREBASE.md</b>.</p>
+  <label>Cole aqui a configuração do Firebase <u>ou</u> o convite do outro celular</label>
+  <textarea id="sy-in" rows="4" placeholder='const firebaseConfig = { apiKey: "...", ... }' style="width:100%;font-size:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--tx);padding:8px"></textarea>
+  <label>Código da família (deixe vazio para gerar um novo)</label><input type="text" id="sy-code" autocapitalize="off" placeholder="gerado automaticamente">
+  <button class="btn block" style="margin-top:12px" data-act="connect">Conectar</button></div>`}
 
 /* ---------- eventos ---------- */
 const A={
  prev(){month=shiftM(month,-1);render()},next(){month=shiftM(month,1);render()},
  new(){openForm()},close:closeSheet,edit(el){openForm(el.dataset.id)},save:saveForm,ocr,
- async del(el){if(!confirm('Excluir este lançamento?'))return;const id=el.dataset.id,t=db.tx.find(x=>x.id===id);if(t?.img)try{await imgDel(id)}catch(e){}db.tx=db.tx.filter(x=>x.id!==id);save();closeSheet();render();toast('Excluído')},
+ async del(el){if(!confirm('Excluir este lançamento?'))return;const id=el.dataset.id,t=db.tx.find(x=>x.id===id);if(t?.img){cloudImgDel(id);try{await imgDel(id)}catch(e){}}db.tx=db.tx.filter(x=>x.id!==id);save();closeSheet();render();toast('Excluído')},
  rmimg(){F.img=null;F.gone=true;$('#f-prev').hidden=true;$('#f-ocr').hidden=true;$('#f-rm').hidden=true},
  zoomprev(el){$('#zoom img').src=el.src;$('#zoom').classList.add('on')},unzoom(){$('#zoom').classList.remove('on')},
  import(){$('#fImp').value='';$('#fImp').click()},restore(){$('#fBak').value='';$('#fBak').click()},
  export:exportBackup,csv:exportCSV,doimport:doImport,
+ connect,disconnect,copyinv,wainv,
  applysug(){Object.assign(db.budgets,suggestions());save();render();toast('Metas aplicadas ✔')},
  demo(){db.tx.push(...demo());save();render()},
  cleardemo(){db.tx=db.tx.filter(t=>!t.demo);save();render()},
- async wipe(){if(!confirm('Apagar TODOS os lançamentos deste aparelho? Faça um backup antes.'))return;db=defaults();save();try{const d=await idb;d.transaction('img','readwrite').objectStore('img').clear()}catch(e){}render();toast('Tudo apagado')}
+ async wipe(){if(!confirm(SY?'Apagar TODOS os lançamentos? Com a sincronização ligada isso apaga também no celular da sua esposa/marido. Faça um backup antes.':'Apagar TODOS os lançamentos deste aparelho? Faça um backup antes.'))return;db=defaults();save();try{const d=await idb;d.transaction('img','readwrite').objectStore('img').clear()}catch(e){}render();toast('Tudo apagado')}
 };
 document.addEventListener('click',e=>{
  const a=e.target.closest('[data-act]');if(a&&A[a.dataset.act]){e.preventDefault();A[a.dataset.act](a);return}
@@ -435,7 +515,7 @@ document.addEventListener('change',e=>{const t=e.target;
 document.addEventListener('input',e=>{if(e.target.id==='q'){flt.q=e.target.value;const p=e.target.selectionStart;render();const q=$('#q');q.focus();q.setSelectionRange(p,p)}});
 $('#fImp').onchange=e=>e.target.files[0]&&startImport(e.target.files[0]).catch(()=>toast('Não consegui ler o arquivo'));
 $('#fBak').onchange=e=>e.target.files[0]&&restore(e.target.files[0]);
-render();
+render();startSync();
 </script>
 </body>
 </html>
